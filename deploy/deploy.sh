@@ -24,6 +24,12 @@ docker build --platform linux/amd64 -f deploy/Dockerfile -t "$image" .
 
 echo "→ importing it on $DEPLOY_SSH"
 docker save "$image" | ssh "$DEPLOY_SSH" k3s ctr images import -
+# Pin it, or kubelet's image GC deletes it whenever the pod is not running (e.g. evicted under
+# disk pressure) and, with no registry to pull from, the pod never comes back.
+ref="docker.io/library/$image"
+# shellcheck disable=SC2029 # $ref is meant to expand here
+ssh "$DEPLOY_SSH" "k3s ctr images label $ref io.cri-containerd.pinned=pinned >/dev/null && k3s crictl inspecti $ref | grep -q '\"pinned\": true'" \
+	|| { echo "could not pin $ref on $DEPLOY_SSH" >&2; exit 1; }
 
 echo "→ applying deploy/k8s/site.yaml"
 sed "s|image: chrisjowen-site:latest|image: $image|" deploy/k8s/site.yaml | kubectl apply -f -
